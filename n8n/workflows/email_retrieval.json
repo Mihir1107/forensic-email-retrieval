@@ -1,0 +1,113 @@
+{
+  "name": "Forensic Email Retrieval",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-retrieval",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "q": "={{ $json.body.gmail_query }}",
+        "returnAll": false,
+        "limit": 50,
+        "options": {}
+      },
+      "id": "gmail-node",
+      "name": "Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [500, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "CONFIGURE_ME",
+          "name": "Gmail OAuth2 account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract email data from Gmail's raw (non-simplified) format\nconst emails = $input.all().map(item => {\n  const e = item.json;\n  \n  // Helper: find a header by name from payload.headers array\n  const getHeader = (name) => {\n    const headers = e.payload?.headers || [];\n    const h = headers.find(h => h.name?.toLowerCase() === name.toLowerCase());\n    return h?.value || '';\n  };\n  \n  // Get body from payload parts or payload.body\n  let bodyText = '';\n  let bodyHtml = '';\n  \n  if (e.payload?.parts) {\n    for (const part of e.payload.parts) {\n      if (part.mimeType === 'text/plain' && part.body?.data) {\n        bodyText = Buffer.from(part.body.data, 'base64').toString('utf-8');\n      }\n      if (part.mimeType === 'text/html' && part.body?.data) {\n        bodyHtml = Buffer.from(part.body.data, 'base64').toString('utf-8');\n      }\n    }\n  } else if (e.payload?.body?.data) {\n    const decoded = Buffer.from(e.payload.body.data, 'base64').toString('utf-8');\n    if (e.payload.mimeType === 'text/html') {\n      bodyHtml = decoded;\n    } else {\n      bodyText = decoded;\n    }\n  }\n  \n  // Fallback to snippet\n  if (!bodyText) bodyText = e.snippet || '';\n  \n  return {\n    message_id: e.id || '',\n    subject: getHeader('Subject'),\n    from: getHeader('From'),\n    to: getHeader('To'),\n    date: e.internalDate || getHeader('Date'),\n    body_text: bodyText,\n    body_html: bodyHtml,\n    headers: {\n      'From': getHeader('From'),\n      'To': getHeader('To'),\n      'Subject': getHeader('Subject'),\n      'Date': getHeader('Date'),\n      'Message-ID': getHeader('Message-ID') || e.id\n    }\n  };\n});\n\nreturn [{ json: { emails } }];"
+      },
+      "id": "format-response-node",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-node",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1000, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "forensic-email"
+    }
+  ]
+}

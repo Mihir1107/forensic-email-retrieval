@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forensic Email Retrieval</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 40px 20px 100px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+
+        header h1 {
+            font-size: 28px;
+            font-weight: 700;
+            color: #f8fafc;
+            margin-bottom: 8px;
+        }
+
+        header p {
+            color: #94a3b8;
+            font-size: 15px;
+        }
+
+        .search-box {
+            background: #1e293b;
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            border: 1px solid #334155;
+        }
+
+        .search-box label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 10px;
+        }
+
+        .search-box textarea {
+            width: 100%;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 14px;
+            color: #e2e8f0;
+            font-size: 15px;
+            font-family: inherit;
+            resize: vertical;
+            min-height: 80px;
+            transition: border-color 0.2s;
+        }
+
+        .search-box textarea:focus {
+            outline: none;
+            border-color: #3b82f6;
+        }
+
+        .search-box textarea::placeholder { color: #475569; }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-top: 16px;
+        }
+
+        .controls label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 14px;
+            color: #94a3b8;
+            cursor: pointer;
+            text-transform: none;
+            letter-spacing: 0;
+        }
+
+        .controls input[type="checkbox"] { accent-color: #3b82f6; }
+
+        .btn {
+            padding: 10px 24px;
+            border-radius: 8px;
+            border: none;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary { background: #3b82f6; color: white; }
+        .btn-primary:hover { background: #2563eb; }
+        .btn-primary:disabled { background: #1e40af; opacity: 0.6; cursor: not-allowed; }
+        .btn-secondary { background: #22c55e; color: white; }
+        .btn-secondary:hover { background: #16a34a; }
+        .btn-outline { background: transparent; color: #94a3b8; border: 1px solid #334155; }
+        .btn-outline:hover { border-color: #94a3b8; color: #e2e8f0; }
+
+        .status { text-align: center; padding: 40px 20px; display: none; }
+        .status.active { display: block; }
+
+        .spinner {
+            width: 36px; height: 36px;
+            border: 3px solid #334155;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 16px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .status-text { color: #94a3b8; font-size: 14px; }
+
+        .error-box {
+            background: #1c1117; border: 1px solid #991b1b; border-radius: 8px;
+            padding: 16px; margin-bottom: 24px; color: #fca5a5; font-size: 14px; display: none;
+        }
+        .error-box.active { display: block; }
+
+        .intent-card {
+            background: #1e293b; border-radius: 12px; padding: 24px;
+            margin-bottom: 24px; border: 1px solid #334155; display: none;
+        }
+        .intent-card.active { display: block; }
+
+        .intent-card h3 {
+            font-size: 14px; font-weight: 600; color: #94a3b8;
+            text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 16px;
+        }
+
+        .intent-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 12px;
+        }
+
+        .intent-field { background: #0f172a; border-radius: 6px; padding: 10px 12px; }
+        .intent-field .label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+        .intent-field .value { font-size: 14px; color: #e2e8f0; word-break: break-word; }
+        .intent-field .value.empty { color: #475569; font-style: italic; }
+
+        .results { display: none; }
+        .results.active { display: block; }
+
+        .results-header {
+            display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;
+        }
+        .results-header h3 { font-size: 16px; font-weight: 600; }
+
+        .results-count {
+            background: #1e3a5f; color: #60a5fa; padding: 4px 12px;
+            border-radius: 20px; font-size: 13px; font-weight: 600;
+        }
+
+        /* Email cards — clickable, expandable */
+        .email-card {
+            background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+            margin-bottom: 12px; transition: border-color 0.2s; overflow: hidden;
+        }
+        .email-card:hover { border-color: #3b82f6; }
+
+        .email-header {
+            padding: 16px 20px;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+        }
+
+        .email-header-left { flex: 1; min-width: 0; }
+
+        .email-subject {
+            font-size: 15px; font-weight: 600; color: #f8fafc; margin-bottom: 6px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        .email-meta {
+            display: flex; flex-wrap: wrap; gap: 12px;
+            font-size: 13px; color: #94a3b8;
+        }
+        .email-meta span { display: flex; align-items: center; gap: 4px; }
+        .email-meta strong { color: #cbd5e1; }
+
+        .email-snippet {
+            font-size: 13px; color: #64748b; margin-top: 6px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        .email-expand-icon {
+            color: #475569; font-size: 18px; transition: transform 0.2s;
+            flex-shrink: 0; margin-top: 2px;
+        }
+        .email-card.expanded .email-expand-icon { transform: rotate(180deg); }
+
+        .email-body-full {
+            display: none;
+            padding: 0 20px 20px;
+            border-top: 1px solid #334155;
+        }
+        .email-card.expanded .email-body-full { display: block; }
+
+        .email-body-content {
+            font-size: 14px; color: #cbd5e1; line-height: 1.7;
+            background: #0f172a; border-radius: 8px; padding: 16px;
+            max-height: 400px; overflow-y: auto; white-space: pre-wrap;
+            margin-top: 16px;
+        }
+
+        .email-body-html {
+            font-size: 14px; line-height: 1.6;
+            background: #fff; border-radius: 8px; padding: 16px;
+            max-height: 500px; overflow-y: auto; margin-top: 16px;
+            color: #1e293b;
+        }
+
+        .email-detail-row {
+            display: flex; gap: 8px; font-size: 13px; padding: 6px 0;
+            border-bottom: 1px solid #1e293b;
+        }
+        .email-detail-row:last-child { border-bottom: none; }
+        .email-detail-label { color: #64748b; min-width: 80px; font-weight: 600; }
+        .email-detail-value { color: #e2e8f0; word-break: break-all; }
+
+        .email-match {
+            margin-top: 12px; font-size: 13px; color: #a78bfa;
+            background: #1e1b4b; border-radius: 6px; padding: 8px 12px;
+        }
+
+        .email-details-grid { padding-top: 16px; }
+
+        .view-toggle {
+            display: flex; gap: 8px; margin-top: 12px;
+        }
+        .view-toggle button {
+            padding: 4px 12px; border-radius: 4px; border: 1px solid #334155;
+            background: transparent; color: #94a3b8; font-size: 12px; cursor: pointer;
+        }
+        .view-toggle button.active { background: #334155; color: #e2e8f0; }
+
+        /* Download bar */
+        .download-bar {
+            position: fixed; bottom: 0; left: 0; right: 0;
+            background: #1e293b; border-top: 1px solid #334155;
+            padding: 16px; display: none; justify-content: center;
+            gap: 12px; align-items: center; z-index: 100;
+        }
+        .download-bar.active { display: flex; }
+
+        @media (max-width: 640px) {
+            .intent-grid { grid-template-columns: 1fr; }
+            .controls { flex-direction: column; align-items: flex-start; }
+            .email-meta { flex-direction: column; gap: 4px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Forensic Email Retrieval</h1>
+            <p>Natural language search across email accounts for investigative and legal scenarios</p>
+        </header>
+
+        <div class="search-box">
+            <label>Search Query</label>
+            <textarea id="queryInput" placeholder="e.g. Find all emails of Mihir Mandavia between March 2025 and June 2025 related to pricing discussions"></textarea>
+            <div class="controls">
+                <button class="btn btn-primary" id="searchBtn" onclick="runSearch()">Search Emails</button>
+                <button class="btn btn-outline" id="parseBtn" onclick="parseOnly()">Parse Only</button>
+                <label>
+                    <input type="checkbox" id="enrichToggle">
+                    AI match explanations
+                </label>
+            </div>
+        </div>
+
+        <div class="error-box" id="errorBox"></div>
+
+        <div class="status" id="loadingStatus">
+            <div class="spinner"></div>
+            <div class="status-text" id="statusText">Parsing your query with AI...</div>
+        </div>
+
+        <div class="intent-card" id="intentCard">
+            <h3>Parsed Intent</h3>
+            <div class="intent-grid" id="intentGrid"></div>
+        </div>
+
+        <div class="results" id="resultsSection">
+            <div class="results-header">
+                <h3>Matching Emails</h3>
+                <span class="results-count" id="resultsCount"></span>
+            </div>
+            <div id="emailList"></div>
+        </div>
+    </div>
+
+    <div class="download-bar" id="downloadBar">
+        <span id="downloadText"></span>
+        <button class="btn btn-secondary" onclick="downloadZip()">Download .eml ZIP</button>
+    </div>
+
+    <script>
+        const API = window.location.origin;
+        let lastQuery = '';
+        let lastEnrichment = false;
+
+        function showLoading(text) {
+            document.getElementById('loadingStatus').className = 'status active';
+            document.getElementById('statusText').textContent = text;
+            document.getElementById('errorBox').className = 'error-box';
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingStatus').className = 'status';
+        }
+
+        function showError(msg) {
+            const box = document.getElementById('errorBox');
+            box.textContent = msg;
+            box.className = 'error-box active';
+            hideLoading();
+        }
+
+        function renderIntent(intent) {
+            const card = document.getElementById('intentCard');
+            const grid = document.getElementById('intentGrid');
+            const fields = [
+                ['Sender', intent.sender],
+                ['Receiver', intent.receiver],
+                ['Start Date', intent.start_date],
+                ['End Date', intent.end_date],
+                ['Keywords', intent.keywords?.join(', ')],
+                ['Subject', intent.subject],
+                ['Constraints', intent.constraints?.join(', ')],
+            ];
+
+            grid.innerHTML = fields.map(([label, value]) => `
+                <div class="intent-field">
+                    <div class="label">${label}</div>
+                    <div class="value ${value ? '' : 'empty'}">${value || 'not specified'}</div>
+                </div>
+            `).join('');
+
+            card.className = 'intent-card active';
+        }
+
+        function toggleEmail(el) {
+            el.closest('.email-card').classList.toggle('expanded');
+        }
+
+        function showView(btn, emailId, view) {
+            const card = document.getElementById(emailId);
+            const textEl = card.querySelector('.email-body-content');
+            const htmlEl = card.querySelector('.email-body-html');
+            const buttons = card.querySelectorAll('.view-toggle button');
+
+            buttons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            if (view === 'html' && htmlEl) {
+                textEl.style.display = 'none';
+                htmlEl.style.display = 'block';
+            } else {
+                textEl.style.display = 'block';
+                if (htmlEl) htmlEl.style.display = 'none';
+            }
+        }
+
+        function renderEmails(emails) {
+            const section = document.getElementById('resultsSection');
+            const list = document.getElementById('emailList');
+            const count = document.getElementById('resultsCount');
+
+            count.textContent = `${emails.length} email${emails.length !== 1 ? 's' : ''} found`;
+
+            list.innerHTML = emails.map((email, i) => {
+                const id = `email-${i}`;
+                const subject = email.subject || '(no subject)';
+                const from = email.sender || email.from || 'Unknown';
+                const to = email.receiver || email.to || 'Unknown';
+                const date = email.date || '';
+                const bodyText = email.body_text || '';
+                const bodyHtml = email.body_html || '';
+                const snippet = bodyText.substring(0, 120).replace(/\s+/g, ' ');
+                const hasHtml = bodyHtml.length > 0;
+
+                return `
+                <div class="email-card" id="${id}">
+                    <div class="email-header" onclick="toggleEmail(this)">
+                        <div class="email-header-left">
+                            <div class="email-subject">${escapeHtml(subject)}</div>
+                            <div class="email-meta">
+                                <span>From: <strong>${escapeHtml(from)}</strong></span>
+                                <span>To: <strong>${escapeHtml(to)}</strong></span>
+                                <span>${escapeHtml(date)}</span>
+                            </div>
+                            <div class="email-snippet">${escapeHtml(snippet)}${bodyText.length > 120 ? '...' : ''}</div>
+                        </div>
+                        <div class="email-expand-icon">&#9660;</div>
+                    </div>
+                    <div class="email-body-full">
+                        <div class="email-details-grid">
+                            <div class="email-detail-row">
+                                <span class="email-detail-label">From</span>
+                                <span class="email-detail-value">${escapeHtml(from)}</span>
+                            </div>
+                            <div class="email-detail-row">
+                                <span class="email-detail-label">To</span>
+                                <span class="email-detail-value">${escapeHtml(to)}</span>
+                            </div>
+                            <div class="email-detail-row">
+                                <span class="email-detail-label">Date</span>
+                                <span class="email-detail-value">${escapeHtml(date)}</span>
+                            </div>
+                            <div class="email-detail-row">
+                                <span class="email-detail-label">Subject</span>
+                                <span class="email-detail-value">${escapeHtml(subject)}</span>
+                            </div>
+                            <div class="email-detail-row">
+                                <span class="email-detail-label">Message ID</span>
+                                <span class="email-detail-value">${escapeHtml(email.message_id || '')}</span>
+                            </div>
+                        </div>
+                        ${hasHtml ? `
+                        <div class="view-toggle">
+                            <button class="active" onclick="showView(this, '${id}', 'text')">Plain Text</button>
+                            <button onclick="showView(this, '${id}', 'html')">HTML</button>
+                        </div>` : ''}
+                        <div class="email-body-content">${escapeHtml(bodyText) || 'No text content'}</div>
+                        ${hasHtml ? `<div class="email-body-html" style="display:none">${bodyHtml}</div>` : ''}
+                        ${email.match_explanation ? `<div class="email-match">${escapeHtml(email.match_explanation)}</div>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+
+            section.className = 'results active';
+
+            const bar = document.getElementById('downloadBar');
+            document.getElementById('downloadText').textContent = `${emails.length} email(s) ready`;
+            bar.className = 'download-bar active';
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function reset() {
+            document.getElementById('errorBox').className = 'error-box';
+            document.getElementById('intentCard').className = 'intent-card';
+            document.getElementById('resultsSection').className = 'results';
+            document.getElementById('downloadBar').className = 'download-bar';
+        }
+
+        async function parseOnly() {
+            const query = document.getElementById('queryInput').value.trim();
+            if (!query) return;
+
+            reset();
+            showLoading('Parsing your query with AI...');
+            document.getElementById('parseBtn').disabled = true;
+
+            try {
+                const res = await fetch(`${API}/query/parse`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query }),
+                });
+
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.detail || 'Parse failed');
+                }
+
+                const intent = await res.json();
+                hideLoading();
+                renderIntent(intent);
+            } catch (e) {
+                showError(e.message);
+            } finally {
+                document.getElementById('parseBtn').disabled = false;
+            }
+        }
+
+        async function runSearch() {
+            const query = document.getElementById('queryInput').value.trim();
+            if (!query) return;
+
+            const enrichment = document.getElementById('enrichToggle').checked;
+            lastQuery = query;
+            lastEnrichment = enrichment;
+
+            reset();
+            showLoading('Parsing your query with AI...');
+            document.getElementById('searchBtn').disabled = true;
+
+            try {
+                const parseRes = await fetch(`${API}/query/parse`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query }),
+                });
+
+                if (!parseRes.ok) {
+                    const err = await parseRes.json();
+                    throw new Error(err.detail || 'Parse failed');
+                }
+
+                const intent = await parseRes.json();
+                renderIntent(intent);
+
+                showLoading('Searching emails via Gmail API...');
+
+                const previewRes = await fetch(`${API}/query/preview`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query, enrichment }),
+                });
+
+                if (!previewRes.ok) {
+                    const err = await previewRes.json();
+                    throw new Error(err.detail || 'Search failed');
+                }
+
+                const data = await previewRes.json();
+                hideLoading();
+                renderEmails(data.emails);
+
+            } catch (e) {
+                showError(e.message);
+            } finally {
+                document.getElementById('searchBtn').disabled = false;
+            }
+        }
+
+        async function downloadZip() {
+            if (!lastQuery) return;
+
+            try {
+                const res = await fetch(`${API}/query`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: lastQuery, enrichment: lastEnrichment }),
+                });
+
+                if (!res.ok) throw new Error('Download failed');
+
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'forensic_emails.zip';
+                a.click();
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        document.getElementById('queryInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                runSearch();
+            }
+        });
+    </script>
+</body>
+</html>
